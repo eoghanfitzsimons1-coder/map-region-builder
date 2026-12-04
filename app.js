@@ -20,8 +20,12 @@ const POI_TYPES = {
     temple: { label: 'Temple', icon: '🛕', color: '#f0abfc' },
     ruin: { label: 'Ruins', icon: '🏚️', color: '#a8a29e' },
     dungeon: { label: 'Dungeon', icon: '💀', color: '#f87171' },
-    landmark: { label: 'Landmark', icon: '⛰️', color: '#c084fc' }
+    landmark: { label: 'Landmark', icon: '⛰️', color: '#c084fc' },
+    island: { label: 'Island', icon: '🏝️', color: '#34d399' },
+    sea: { label: 'Sea / Bay', icon: '🌊', color: '#38bdf8' }
 };
+// Place types whose names are shown at every zoom level
+const ALWAYS_NAMED_POI_TYPES = ['capital', 'city', 'island', 'sea'];
 
 // Capitals and cities get a full profile page in addition to the popup
 const EXTENDED_POI_TYPES = ['capital', 'city', 'town'];
@@ -499,9 +503,12 @@ function renderRegions() {
     visibleRegions().forEach(r => {
         if (!r.points?.length) return;
         const color = currentTheme ? currentTheme.colorFor(r) : r.color;
+        const px = r.points.map(toPx);
+        // Outline-only regions keep a transparent fill so they can still be clicked
+        const fillAlpha = currentTheme ? 0.5 : r.outlineOnly ? 0 : 0.25;
         const poly = svgEl('polygon', {
-            points: pointsAttr(r.points.map(toPx)),
-            fill: hexAlpha(color, currentTheme ? 0.5 : 0.25),
+            points: pointsAttr(px),
+            fill: hexAlpha(color, fillAlpha),
             stroke: safeColor(color)
         });
         poly.dataset.id = r.id;
@@ -509,12 +516,27 @@ function renderRegions() {
         if (selectedRegionId === r.id) poly.setAttribute('stroke-width', '4');
         regionsGroup.appendChild(poly);
 
-        const center = polygonCentroid(r.points.map(toPx));
-        const label = svgEl('text', { x: center.x, y: center.y, 'font-size': Math.max(16, uiBaseWidth / 50) });
+        const center = polygonCentroid(px);
+        const size = regionLabelSize(r, px);
+        const label = svgEl('text', { x: center.x, y: center.y, 'font-size': size, 'dominant-baseline': 'central' });
         label.classList.add('region-label');
+        label.style.strokeWidth = `${size * 0.18}px`;
         label.textContent = r.title;
         labelsGroup.appendChild(label);
     });
+}
+
+// Region labels shrink to fit their shape (so small islands get small text),
+// never exceed the standard size, and can be scaled per region.
+const LABEL_SCALE_MIN = 0.25, LABEL_SCALE_MAX = 3;
+function regionLabelSize(region, px) {
+    const base = Math.max(16, uiBaseWidth / 50);
+    const xs = px.map(p => p.x), ys = px.map(p => p.y);
+    const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
+    const chars = Math.max(1, (region.title || '').length);
+    const fit = Math.min(width * 0.85 / (chars * 0.6), height * 0.6);
+    const scale = Number.isFinite(region.labelScale) ? region.labelScale : 1;
+    return Math.max(1, Math.min(base, fit) * scale);
 }
 
 function renderRoutes() {
@@ -553,7 +575,7 @@ function renderPois() {
         const title = svgEl('title');
         title.textContent = `${poi.name || 'Unnamed place'} (${type.label})`;
         group.appendChild(title);
-        if (showAllNames || poi.type === 'capital' || poi.type === 'city') {
+        if (showAllNames || ALWAYS_NAMED_POI_TYPES.includes(poi.type)) {
             const label = svgEl('text', { class: 'poi-label', y: radius + ui(14), 'font-size': ui(13), 'stroke-width': ui(3) });
             label.textContent = poi.name;
             group.appendChild(label);
@@ -1548,6 +1570,8 @@ function bindEvents() {
     $('btn-ai-history').onclick = e => generateText(e.currentTarget, 'history', modalHistory);
     $('btn-ai-coat').onclick = e => generateCoatOfArms(e.currentTarget);
 
+    $('modal-label-scale').oninput = () => setLabelScaleInput(readLabelScale());
+
     $('btn-modal-save').onclick = async () => {
         const startYear = parseYear($('modal-start-year').value);
         const endYear = parseYear($('modal-end-year').value);
@@ -1577,7 +1601,9 @@ function bindEvents() {
                 details: readDetails(),
                 startYear,
                 endYear,
-                coatArms
+                coatArms,
+                labelScale: readLabelScale(),
+                outlineOnly: $('modal-outline-only').checked
             });
             if (!existing) regions.push(region);
             refreshUI();
@@ -1946,8 +1972,20 @@ function fillRegionForm(region) {
     $('modal-start-year').value = Number.isFinite(region?.startYear) ? region.startYear : '';
     $('modal-end-year').value = Number.isFinite(region?.endYear) ? region.endYear : '';
     resetCoatArmsForm(region?.coatArms, region?.id);
+    setLabelScaleInput(Number.isFinite(region?.labelScale) ? region.labelScale : 1);
+    $('modal-outline-only').checked = !!region?.outlineOnly;
     const details = region?.details || {};
     for (const [key, id] of Object.entries(DETAIL_INPUTS)) $(id).value = details[key] || '';
+}
+
+function setLabelScaleInput(scale) {
+    $('modal-label-scale').value = Math.round(scale * 100);
+    $('modal-label-scale-value').textContent = `${Math.round(scale * 100)}%`;
+}
+
+function readLabelScale() {
+    const value = Number($('modal-label-scale').value) / 100;
+    return Number.isFinite(value) ? Math.min(LABEL_SCALE_MAX, Math.max(LABEL_SCALE_MIN, value)) : 1;
 }
 
 function finishDrawing() {
