@@ -559,10 +559,14 @@ function renderRoutes() {
     });
 }
 
+const POI_LABEL_MAP_FRACTION = 0.006;
 function renderPois() {
     poisGroup.innerHTML = '';
     const radius = ui(10);
     const showAllNames = currentViewBox.w < mapWidth * 0.5;
+    // Place names keep a constant on-screen size when zoomed in, but are capped
+    // relative to the map so they shrink with it when zoomed out instead of covering it.
+    const poiLabelSize = Math.min(ui(13), uiBaseWidth * POI_LABEL_MAP_FRACTION);
     pois.forEach(poi => {
         const type = POI_TYPES[poi.type] || POI_TYPES.landmark;
         const { x, y } = toPx(poi);
@@ -576,7 +580,9 @@ function renderPois() {
         title.textContent = `${poi.name || 'Unnamed place'} (${type.label})`;
         group.appendChild(title);
         if (showAllNames || ALWAYS_NAMED_POI_TYPES.includes(poi.type)) {
-            const label = svgEl('text', { class: 'poi-label', y: radius + ui(14), 'font-size': ui(13), 'stroke-width': ui(3) });
+            const scale = Number.isFinite(poi.labelScale) ? poi.labelScale : 1;
+            const size = poiLabelSize * scale;
+            const label = svgEl('text', { class: 'poi-label', y: radius + size * 1.1, 'font-size': size, 'stroke-width': size * 0.23 });
             label.textContent = poi.name;
             group.appendChild(label);
         }
@@ -1628,6 +1634,7 @@ function bindEvents() {
     };
     $('btn-poi-cancel').onclick = closePoiModal;
     $('poi-type').onchange = updatePoiExtendedVisibility;
+    $('poi-label-scale').oninput = () => setLabelScaleInput(readLabelScale('poi-label-scale'), 'poi-label-scale');
     for (const [key, label] of Object.entries(PLACE_DETAIL_LABELS)) {
         const wrap = el('div');
         const lab = el('label', 'block text-xs text-gray-400 mb-0.5', label);
@@ -1978,13 +1985,13 @@ function fillRegionForm(region) {
     for (const [key, id] of Object.entries(DETAIL_INPUTS)) $(id).value = details[key] || '';
 }
 
-function setLabelScaleInput(scale) {
-    $('modal-label-scale').value = Math.round(scale * 100);
-    $('modal-label-scale-value').textContent = `${Math.round(scale * 100)}%`;
+function setLabelScaleInput(scale, id = 'modal-label-scale') {
+    $(id).value = Math.round(scale * 100);
+    $(`${id}-value`).textContent = `${Math.round(scale * 100)}%`;
 }
 
-function readLabelScale() {
-    const value = Number($('modal-label-scale').value) / 100;
+function readLabelScale(id = 'modal-label-scale') {
+    const value = Number($(id).value) / 100;
     return Number.isFinite(value) ? Math.min(LABEL_SCALE_MAX, Math.max(LABEL_SCALE_MIN, value)) : 1;
 }
 
@@ -2031,6 +2038,7 @@ function openPoiModal(poi) {
     $('poi-name').value = poi?.name || '';
     $('poi-type').value = poi?.type || 'city';
     $('poi-desc').value = poi?.description || '';
+    setLabelScaleInput(Number.isFinite(poi?.labelScale) ? poi.labelScale : 1, 'poi-label-scale');
     $('poi-history').value = poi?.history || '';
     for (const key of Object.keys(PLACE_DETAIL_LABELS)) $(`poi-det-${key}`).value = poi?.details?.[key] || '';
     $('poi-custom-details').innerHTML = '';
@@ -2092,6 +2100,7 @@ async function savePoi() {
             name: $('poi-name').value.trim() || 'Unnamed place',
             type: $('poi-type').value,
             description: $('poi-desc').value.trim(),
+            labelScale: readLabelScale('poi-label-scale'),
             images,
             coatArms: coatArms || null,
             ...readPoiExtendedForm()
