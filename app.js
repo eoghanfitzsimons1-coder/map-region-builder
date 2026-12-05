@@ -560,9 +560,14 @@ function renderRoutes() {
 }
 
 const POI_LABEL_MAP_FRACTION = 0.006;
+// Largest marker radius as a fraction of the map image width. This matches how big
+// markers are on the Main Map when it's fully zoomed out, so every map behaves the same:
+// markers keep a constant on-screen size when zoomed in, but shrink with the map when
+// zoomed out instead of looking oversized.
+const POI_MARKER_MAP_FRACTION = 0.01 * BUNDLED_MAP_REFERENCE_WIDTH / 2589;
 function renderPois() {
     poisGroup.innerHTML = '';
-    const radius = ui(10);
+    const radius = Math.min(ui(10), mapWidth * POI_MARKER_MAP_FRACTION);
     const showAllNames = currentViewBox.w < mapWidth * 0.5;
     // Place names keep a constant on-screen size when zoomed in, but are capped
     // relative to the map so they shrink with it when zoomed out instead of covering it.
@@ -572,7 +577,7 @@ function renderPois() {
         const { x, y } = toPx(poi);
         const group = svgEl('g', { class: 'poi-marker', transform: `translate(${x} ${y})` });
         group.dataset.poiId = poi.id;
-        group.appendChild(svgEl('circle', { class: 'poi-bg', r: radius, fill: 'rgba(17,24,39,0.85)', stroke: type.color, 'stroke-width': ui(2) }));
+        group.appendChild(svgEl('circle', { class: 'poi-bg', r: radius, fill: 'rgba(17,24,39,0.85)', stroke: type.color, 'stroke-width': radius * 0.2 }));
         const icon = svgEl('text', { 'font-size': radius * 1.1, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'pointer-events': 'none' });
         icon.textContent = type.icon;
         group.appendChild(icon);
